@@ -27,8 +27,9 @@
 #SBATCH -c 8
 #SBATCH --mem-per-cpu=4G        # -> 32 GB; three main processes plus four workers each
 #SBATCH --job-name=POMO-RL-SCALING
-#SBATCH --partition=common-gpu
-#SBATCH --gres=gpu:3            # one card per arm; use gpu:1 and share one card if unavailable
+#SBATCH --partition=research-gpu
+#SBATCH --gres=gpu:l20:3            # one card per arm; use gpu:1 and share one card if unavailable
+#SBATCH --qos=qos_research
 #SBATCH --time=4-00:00:00
 #SBATCH --output=%x-%j.out
 #SBATCH --error=%x-%j.err
