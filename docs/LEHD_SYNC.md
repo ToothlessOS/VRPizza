@@ -167,6 +167,10 @@ Evaluate the run with the normal drivers; the run prefix is registered as `lehd_
 - `train/updates` is the number of optimizer steps per batch; `train/active_rows` is the mean
   active batch at each step; `train/loss_step_std` is the spread of the per-step losses. They
   are diagnostics for the variable-length schedule.
+- Metrics are logged **once per batch** (`log_every_n_steps=1`), so the first SwanLab point
+  arrives after the first batch rather than after the first epoch. The logger's x-axis is the
+  batch count; `train/optimizer_steps` carries the cumulative optimizer-step count, and
+  `train/updates` the steps in the current batch. Validation metrics appear at epoch end.
 - `train/loss` is the mean of the per-step batch losses (the reference logs the same quantity,
   `REF/VRPTrainer.py:203-205`). It is **not** comparable to the aggregated arm's per-row
   `ce_loss`, and neither is comparable to the paper's CE because of the action-space

@@ -253,6 +253,9 @@ def main() -> None:
         precision=args.precision,
         # One forward per update: the per-step loop owns the step count.
         accumulate_grad_batches=1,
+        # The per-step loop logs once per batch. Lightning's default (50) would delay the
+        # first SwanLab point until 50 batches have finished, which can look like a hang.
+        log_every_n_steps=1,
         gradient_clip_val=GRADIENT_CLIP_VAL,
         enable_checkpointing=not args.smoke,
     )

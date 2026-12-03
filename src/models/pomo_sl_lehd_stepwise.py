@@ -245,43 +245,68 @@ class LEHDPOMOSLStepwise(LEHDPOMOSL):
         )
 
         mean_loss = result.losses.mean()
+        # `on_step=True` matters here: the aggregated arm's epoch can take hours, and
+        # `on_epoch=True` alone would not call the logger until the epoch ends. Each batch is
+        # ~`w` optimizer steps, so this is one point per batch, not one per step.
         self.log(
             "train/loss",
             mean_loss,
-            on_step=False,
+            on_step=True,
             on_epoch=True,
             prog_bar=True,
             sync_dist=True,
         )
         # The aggregated arm's `ce_loss` is the same scalar under a different schedule; keep
         # the key so the two runs can be compared without renaming columns.
-        self.log("train/ce_loss", mean_loss, on_step=False, on_epoch=True, sync_dist=True)
+        self.log(
+            "train/ce_loss",
+            mean_loss,
+            on_step=True,
+            on_epoch=True,
+            sync_dist=True,
+        )
         self.log(
             "train/updates",
             float(result.updates),
-            on_step=False,
+            on_step=True,
             on_epoch=True,
             sync_dist=True,
         )
         self.log(
             "train/active_rows",
             result.active_rows.float().mean(),
-            on_step=False,
+            on_step=True,
             on_epoch=True,
             sync_dist=True,
         )
         self.log(
             "train/loss_step_std",
             result.losses.std(unbiased=False),
-            on_step=False,
+            on_step=True,
             on_epoch=True,
             sync_dist=True,
         )
         self.log(
             "train/encoder_forwards",
             float(result.encoder_forwards),
-            on_step=False,
+            on_step=True,
             on_epoch=True,
+            sync_dist=True,
+        )
+        self.log(
+            "train/lr",
+            float(optimizer.param_groups[0]["lr"]),
+            on_step=True,
+            on_epoch=True,
+            sync_dist=True,
+        )
+        # The logger's x-axis is the batch count; this is the cumulative optimizer-step count,
+        # the quantity that matters for comparing update budgets across arms.
+        self.log(
+            "train/optimizer_steps",
+            float(self.trainer.global_step),
+            on_step=True,
+            on_epoch=False,
             sync_dist=True,
         )
         # Manual optimization: the loss has already been backpropagated and stepped.
