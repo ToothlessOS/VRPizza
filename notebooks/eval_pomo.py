@@ -80,6 +80,7 @@ from src.mcts import POMOMCTSConfig, SearchStatistics, solve_batch_with_pomo_mct
 from src.models import (
     LEHDPOMORL,
     LEHDPOMOSL,
+    LEHDPOMOSLStepwise,
     POMORL,
     POMOSIL,
     POMOSL,
@@ -107,6 +108,10 @@ MODEL_CLASSES = {
     "rl": POMORL,
     "sl": POMOSL,
     "lehd": LEHDPOMOSL,
+    # Same network and validation protocol as `lehd`, trained with one optimizer step per
+    # teacher action. The run prefix is distinct because `discover_checkpoints` keys on the
+    # text before the first "-".
+    "lehd_sync": LEHDPOMOSLStepwise,
     # LEHD-style RL, teacher-cost and shared baselines. The two run prefixes are distinct
     # because `discover_checkpoints` keys on the text before the first "-".
     "lehd_rl": LEHDPOMORL,

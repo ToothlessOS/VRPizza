@@ -58,6 +58,12 @@ each step. Here the masked CE is averaged over the partial solution and one step
 effective batch. The objective is the same; the update count is much lower. If the first run
 underperforms, this is the first thing to revisit, not the data.
 
+The per-step schedule is available as a separate arm, so the two can be compared without
+changing this one: `LEHDPOMOSLStepwise` (`src/models/pomo_sl_lehd_stepwise.py`) and
+`notebooks/POMO_sl_lehd_sync.py`, documented in [LEHD_SYNC.md](LEHD_SYNC.md). It keeps the
+data, network and validation protocol described here and changes only when the optimizer steps
+(one update per teacher action, encoder recomputed each step, fp32 by default).
+
 The loss uses a **per-row** mean, not the global token mean. Rows have different numbers of
 route boundaries, so a global token mean would weight a row with more depot actions more
 heavily. LEHD's batches give every window the same `w-1` decisions; the per-row mean restores
@@ -217,6 +223,7 @@ action-to-reward replay, monotonicity and nested budgets, greedy and 8x modes, `
 | `src/models/pomo_sl_lehd.py` | `LEHDPOMOSL` train branch and per-row loss |
 | `src/rrc/config.py`, `src/rrc/runner.py` | RRC protocol and batched loop |
 | `notebooks/POMO_sl_lehd.py` | training entry point |
+| `src/models/pomo_sl_lehd_stepwise.py`, `notebooks/POMO_sl_lehd_sync.py` | per-action update schedule ([LEHD_SYNC.md](LEHD_SYNC.md)) |
 | `notebooks/eval_rrc.py` | RRC evaluation, report and npz |
 | `scripts/verify_lehd_data.py`, `scripts/verify_rrc.py` | PASS/FAIL suites |
 | `scripts/submit_lehd.sh`, `scripts/submit_rrc.sh` | sbatch templates |
