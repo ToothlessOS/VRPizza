@@ -129,6 +129,10 @@ MODEL_CLASSES = {
     # listed explicitly.
     "lehd_sil_rc": SILRCLEHDLitModule,
     "lehd_sil_rc_step": SILRCLEHDLitModule,
+    # Controlled POMO experiments on dataset
+    "rl_20m": POMORL,
+    "rl_1m": POMORL,
+    "rl_100k": POMORL,
 }
 
 #: Suffix a result label carries when the search produced it.
@@ -372,7 +376,9 @@ def parse_checkpoint_spec(spec: str) -> tuple[str, Path]:
         raise FileNotFoundError(f"no such checkpoint file: {checkpoint}")
     if not label:
         label = checkpoint.parent.name.split("-", 1)[0]
-    model_class_for(label)  # validates the prefix and raises the list of registered ones
+    model_class_for(
+        label
+    )  # validates the prefix and raises the list of registered ones
     return label, checkpoint
 
 
@@ -444,7 +450,11 @@ def select_checkpoints(
                 )
             selected[label] = checkpoint
     else:
-        roots = [resolve_path(root) for root in checkpoint_dirs] if checkpoint_dirs else None
+        roots = (
+            [resolve_path(root) for root in checkpoint_dirs]
+            if checkpoint_dirs
+            else None
+        )
         selected = discover_checkpoints(roots)
 
     if select == "best":
@@ -468,7 +478,8 @@ def natural_key(name: str) -> tuple:
         A sortable tuple.
     """
     return tuple(
-        (0, int(part)) if part.isdigit() else (1, part) for part in re.split(r"(\d+)", name)
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in re.split(r"(\d+)", name)
     )
 
 
@@ -486,7 +497,10 @@ def discover_datasets(only: list[str] | None = None) -> list[tuple[str, Path]]:
             is not there.
     """
     directory = project_root() / TEST_DIR
-    files = {p.stem: p for p in sorted(directory.glob("*.txt"), key=lambda p: natural_key(p.stem))}
+    files = {
+        p.stem: p
+        for p in sorted(directory.glob("*.txt"), key=lambda p: natural_key(p.stem))
+    }
 
     if only:
         missing = [name for name in only if name not in files]
@@ -689,7 +703,11 @@ def run_search_batch(
 
 
 def load_model(
-    label: str, checkpoint: Path, env: EvalCVRPEnv, device: str, num_augment: int = NUM_AUGMENT
+    label: str,
+    checkpoint: Path,
+    env: EvalCVRPEnv,
+    device: str,
+    num_augment: int = NUM_AUGMENT,
 ):
     """Build a checkpoint's model and load its weights.
 
@@ -731,7 +749,12 @@ def evaluate(
     search_cfg: POMOMCTSConfig | None = None,
     search_batch: int | None = None,
     num_starts: int | None = None,
-) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], dict[int, int], dict[str, SearchStatistics]]:
+) -> tuple[
+    dict[str, np.ndarray],
+    dict[str, np.ndarray],
+    dict[int, int],
+    dict[str, SearchStatistics],
+]:
     """Score every model over every instance of one dataset.
 
     Instances are grouped by customer count and processed in ascending size, so the cheap
@@ -792,7 +815,9 @@ def evaluate(
         # One environment per size. `num_loc` must equal N: rl4co picks multi-start nodes as
         # `arange(num_starts) % generator.num_loc + 1`, so a smaller value would confine every
         # start to the first `num_loc` customers and quietly weaken the rollout.
-        env = EvalCVRPEnv(num_loc=int(num_loc), capacity=float(inst.capacity[positions].max()))
+        env = EvalCVRPEnv(
+            num_loc=int(num_loc), capacity=float(inst.capacity[positions].max())
+        )
         for model in models.values():
             model.env = env
 
@@ -811,7 +836,9 @@ def evaluate(
                     # TensorDict it is handed, and the two rollouts must see identical inputs.
                     batch = build_batch(records).to(device)
                     if search_cfg is None:
-                        tour, gap = run_batch(model, batch, scale, num_starts=num_starts)
+                        tour, gap = run_batch(
+                            model, batch, scale, num_starts=num_starts
+                        )
                         tours[label][chunk] = tour
                         gaps[label][chunk] = gap
                         continue
@@ -833,7 +860,9 @@ def evaluate(
                 if size == 1:
                     raise
                 size = max(1, size // 2)
-                print(f"    out of memory at N={num_loc}; retrying with batch size {size}")
+                print(
+                    f"    out of memory at N={num_loc}; retrying with batch size {size}"
+                )
                 continue
 
             done += int(chunk.size)
@@ -931,7 +960,9 @@ def format_table(
         # A mixed-size dataset groups by N, so it can legitimately use a different batch for
         # every group; "varies" is more useful there than 149 comma-separated numbers.
         batch = (
-            str(distinct[0]) if len(distinct) == 1 else ("varies" if len(distinct) > 1 else "n/a")
+            str(distinct[0])
+            if len(distinct) == 1
+            else ("varies" if len(distinct) > 1 else "n/a")
         )
         if label in mixed:
             lengths = f"{'n/a (see buckets)':>18} "
@@ -995,7 +1026,9 @@ def paired_order(labels: list[str]) -> tuple[str, str]:
     return ordered[0], ordered[1]
 
 
-def format_paired(name: str, gaps: dict[str, np.ndarray], better: tuple[str, str]) -> str:
+def format_paired(
+    name: str, gaps: dict[str, np.ndarray], better: tuple[str, str]
+) -> str:
     """Render the paired comparison of two checkpoints on one dataset.
 
     Pairing is what makes this comparison sharp. The two models are scored on the same
@@ -1042,7 +1075,9 @@ def summarize_buckets(
     Returns:
         A formatted block, one line per non-empty bucket.
     """
-    lines = [f"    {'N range':<14} {'n':>5} {'gap %':>16} {'tour (mean)':>13} {'ref (mean)':>12}"]
+    lines = [
+        f"    {'N range':<14} {'n':>5} {'gap %':>16} {'tour (mean)':>13} {'ref (mean)':>12}"
+    ]
     for low, high in VRPLIB_BUCKETS:
         mask = (num_loc >= low) & (num_loc < high) & ~np.isnan(gap)
         if not mask.any():
@@ -1090,9 +1125,14 @@ def main(argv: list[str] | None = None) -> int:
     """Run the evaluation and print the tables."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--datasets", nargs="*", default=None, help="file stems to evaluate (default: all)"
+        "--datasets",
+        nargs="*",
+        default=None,
+        help="file stems to evaluate (default: all)",
     )
-    parser.add_argument("--checkpoints", nargs="*", default=None, help="labels, e.g. rl sl")
+    parser.add_argument(
+        "--checkpoints", nargs="*", default=None, help="labels, e.g. rl sl"
+    )
     parser.add_argument(
         "--checkpoint-dir",
         action="append",
@@ -1117,7 +1157,9 @@ def main(argv: list[str] | None = None) -> int:
         help="evaluate the resolved last.ckpt or each run's best val/reward checkpoint",
     )
     parser.add_argument("--limit", type=int, default=None, help="instances per dataset")
-    parser.add_argument("--batch-size", type=int, default=None, help="override the per-N batch")
+    parser.add_argument(
+        "--batch-size", type=int, default=None, help="override the per-N batch"
+    )
     parser.add_argument("--num-augment", type=int, default=NUM_AUGMENT)
     parser.add_argument(
         "--num-starts",
@@ -1125,17 +1167,27 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="POMO start nodes for the plain rollout (default: N; 1 disables multistart)",
     )
-    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument(
-        "--out", default=None, help="where to save the per-instance arrays "
-        f"(default: {DEFAULT_OUT}, or {MCTS_OUT} with --mcts)"
+        "--device", default="cuda" if torch.cuda.is_available() else "cpu"
+    )
+    parser.add_argument(
+        "--out",
+        default=None,
+        help="where to save the per-instance arrays "
+        f"(default: {DEFAULT_OUT}, or {MCTS_OUT} with --mcts)",
     )
     parser.add_argument("--no-save", action="store_true", help="print only")
-    parser.add_argument("--report-from", default=None, help="re-print a saved .npz, no inference")
+    parser.add_argument(
+        "--report-from", default=None, help="re-print a saved .npz, no inference"
+    )
 
-    search = parser.add_argument_group("search", "POMO-guided MCTS instead of the plain rollout")
+    search = parser.add_argument_group(
+        "search", "POMO-guided MCTS instead of the plain rollout"
+    )
     search.add_argument(
-        "--mcts", action="store_true", help="score every checkpoint with the guided search as well"
+        "--mcts",
+        action="store_true",
+        help="score every checkpoint with the guided search as well",
     )
     search.add_argument("--mcts-sims-per-root", type=int, default=32)
     search.add_argument("--mcts-k0", type=int, default=8)
@@ -1154,7 +1206,10 @@ def main(argv: list[str] | None = None) -> int:
         help="run the environment's solution validator on every rollout (slow, spec default)",
     )
     search.add_argument(
-        "--mcts-batch", type=int, default=None, help="override instances per searched batch"
+        "--mcts-batch",
+        type=int,
+        default=None,
+        help="override instances per searched batch",
     )
     args = parser.parse_args(argv)
 
@@ -1166,11 +1221,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.report_from:
         return report(np.load(args.report_from))
 
-    checkpoints = select_checkpoints(args.checkpoint_dir, args.checkpoint, select=args.select)
+    checkpoints = select_checkpoints(
+        args.checkpoint_dir, args.checkpoint, select=args.select
+    )
     if args.checkpoints:
         unknown = [c for c in args.checkpoints if c not in checkpoints]
         if unknown:
-            raise SystemExit(f"no checkpoint for {unknown}; found {sorted(checkpoints)}")
+            raise SystemExit(
+                f"no checkpoint for {unknown}; found {sorted(checkpoints)}"
+            )
         checkpoints = {k: v for k, v in checkpoints.items() if k in args.checkpoints}
 
     datasets = discover_datasets(args.datasets)
@@ -1256,7 +1315,9 @@ def main(argv: list[str] | None = None) -> int:
             label: load_model(
                 label,
                 checkpoint,
-                EvalCVRPEnv(num_loc=int(sizes[0]), capacity=float(inst.capacity[first].max())),
+                EvalCVRPEnv(
+                    num_loc=int(sizes[0]), capacity=float(inst.capacity[first].max())
+                ),
                 args.device,
                 args.num_augment,
             )
@@ -1290,9 +1351,9 @@ def main(argv: list[str] | None = None) -> int:
                 results[f"stats|{label}|{name}|{field}"] = np.asarray(value)
         # Saved once per dataset rather than per checkpoint: every label shares the batching by
         # construction, and a per-label batch size would not be representable.
-        results[f"batch|{name}"] = np.asarray(sorted(batch_sizes.items()), dtype=np.int64).reshape(
-            -1, 2
-        )
+        results[f"batch|{name}"] = np.asarray(
+            sorted(batch_sizes.items()), dtype=np.int64
+        ).reshape(-1, 2)
         gaps_by_dataset[name] = gaps
         stats_by_dataset[name] = run_stats
 
@@ -1303,7 +1364,11 @@ def main(argv: list[str] | None = None) -> int:
         base = label[: -len(MCTS_SUFFIX)] if label.endswith(MCTS_SUFFIX) else label
         suffix = " (guided search)" if label.endswith(MCTS_SUFFIX) else ""
         print(f"\n=== {label.upper()}  {checkpoints[base].parent.name}{suffix} ===")
-        print(format_table(rows, frozenset(name for name, _, _ in rows if should_normalize(name))))
+        print(
+            format_table(
+                rows, frozenset(name for name, _, _ in rows if should_normalize(name))
+            )
+        )
 
     if search_cfg is not None:
         print(f"\n=== search statistics (per configuration, all datasets) ===")
@@ -1367,7 +1432,9 @@ def report(results: np.lib.npyio.NpzFile | dict) -> int:
     # sizes, so the dataset names come from the three-part keys only.
     labels = sorted({k.split("|")[0] for k in keys if k.count("|") == 2})
     # Same ordering as a live run, so a re-rendered table reads identically.
-    names = sorted({k.split("|")[1] for k in keys if k.count("|") == 2}, key=natural_key)
+    names = sorted(
+        {k.split("|")[1] for k in keys if k.count("|") == 2}, key=natural_key
+    )
 
     summaries: dict[str, list[tuple[str, Summary, dict[int, int]]]] = {
         label: [] for label in labels
@@ -1377,17 +1444,27 @@ def report(results: np.lib.npyio.NpzFile | dict) -> int:
             key = f"{label}|{name}"
             if f"{key}|gap" not in data:
                 continue
-            tour, gap, reference = data[f"{key}|tour"], data[f"{key}|gap"], data[f"{key}|ref"]
+            tour, gap, reference = (
+                data[f"{key}|tour"],
+                data[f"{key}|gap"],
+                data[f"{key}|ref"],
+            )
             saved = data.get(f"batch|{name}")
-            batch_sizes = {int(n): int(size) for n, size in saved} if saved is not None else {}
-            summaries[label].append((name, summarize(tour, gap, reference), batch_sizes))
+            batch_sizes = (
+                {int(n): int(size) for n, size in saved} if saved is not None else {}
+            )
+            summaries[label].append(
+                (name, summarize(tour, gap, reference), batch_sizes)
+            )
 
     for label in labels:
         print(f"\n=== {label.upper()} ===")
         print(
             format_table(
                 summaries[label],
-                frozenset(name for name, _, _ in summaries[label] if should_normalize(name)),
+                frozenset(
+                    name for name, _, _ in summaries[label] if should_normalize(name)
+                ),
             )
         )
 
@@ -1399,7 +1476,9 @@ def report(results: np.lib.npyio.NpzFile | dict) -> int:
             for name in names:
                 for key in keys:
                     if key.startswith(f"stats|{label}|{name}|"):
-                        fields.setdefault(key.rsplit("|", 1)[1], []).append(float(data[key]))
+                        fields.setdefault(key.rsplit("|", 1)[1], []).append(
+                            float(data[key])
+                        )
             if not fields:
                 continue
             print(f"  {label}:")
@@ -1409,10 +1488,14 @@ def report(results: np.lib.npyio.NpzFile | dict) -> int:
                 f"  ({sum(fields.get('terminal_evaluations', [])):.0f} terminal, "
                 f"PUCT levels {sum(fields.get('puct_selections', [])):.0f})"
             )
-            print(f"    decoder calls      {sum(fields.get('decoder_calls', [])):>10.0f}")
+            print(
+                f"    decoder calls      {sum(fields.get('decoder_calls', [])):>10.0f}"
+            )
             rows = sum(fields.get("decoder_rows", []))
             instances = sum(fields.get("instances", [])) or 1.0
-            print(f"    decoder rows       {rows:>10.0f}  ({rows / instances:.0f}/instance)")
+            print(
+                f"    decoder rows       {rows:>10.0f}  ({rows / instances:.0f}/instance)"
+            )
             print(
                 f"    rollouts           {sum(fields.get('rollouts', [])):>10.0f}"
                 f"  ({sum(fields.get('improvements', [])):.0f} improved, "

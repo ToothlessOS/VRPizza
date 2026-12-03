@@ -57,19 +57,19 @@ fi
 # `.venv/bin/python` rather than `uv run`: concurrent `uv run` invocations contend on the
 # environment lock, and `uv sync` above has already built everything they need.
 CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 \
-    .venv/bin/python notebooks/POMO_og_scaling.py \
+    .venv/bin/python notebooks/experiments/POMO_og_scaling.py \
     --train-data generated --batch-size "$BATCH" --seed "$SEED" --epochs "$EPOCHS" \
     --num-workers 0 $RESUME_ARG > "$LOG_DIR/generated.log" 2>&1 &
 GEN_PID=$!
 
 CUDA_VISIBLE_DEVICES=1 PYTHONUNBUFFERED=1 \
-    .venv/bin/python notebooks/POMO_og_scaling.py \
+    .venv/bin/python notebooks/experiments/POMO_og_scaling.py \
     --train-data hgs-1m --batch-size "$BATCH" --seed "$SEED" --epochs "$EPOCHS" \
     --num-workers 4 $RESUME_ARG > "$LOG_DIR/hgs1m.log" 2>&1 &
 HGS1M_PID=$!
 
 CUDA_VISIBLE_DEVICES=2 PYTHONUNBUFFERED=1 \
-    .venv/bin/python notebooks/POMO_og_scaling.py \
+    .venv/bin/python notebooks/experiments/POMO_og_scaling.py \
     --train-data hgs-100k --batch-size "$BATCH" --seed "$SEED" --epochs "$EPOCHS" \
     --num-workers 4 $RESUME_ARG > "$LOG_DIR/hgs100k.log" 2>&1 &
 HGS100K_PID=$!
@@ -97,7 +97,7 @@ fi
 #------------------------
 # 1. Smoke-test every arm first (CPU-capable, no logging or checkpoints):
 #        for arm in generated hgs-1m hgs-100k; do
-#            .venv/bin/python notebooks/POMO_og_scaling.py --train-data "$arm" --smoke
+#            .venv/bin/python notebooks/experiments/POMO_og_scaling.py --train-data "$arm" --smoke
 #        done
 # 2. Probe the target GPU: .venv/bin/python scripts/benchmark_pomo_batch.py --batches 16 32 64
 # 3. Run this script:      sbatch scripts/submit_rl_scaling.sh
