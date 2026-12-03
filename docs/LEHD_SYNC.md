@@ -2,8 +2,8 @@
 
 How to train the POMO-backbone LEHD arm with **one optimizer step per decoding action**, as
 the reference does, instead of one step per partial window. Written for anyone running or
-changing `notebooks/POMO_sl_lehd_sync.py`, `src/models/pomo_sl_lehd_stepwise.py` and
-`scripts/verify_lehd_sync.py`.
+changing `notebooks/experiments/POMO_sl_lehd_sync.py`, `src/models/pomo_sl_lehd_stepwise.py`
+and `scripts/verify_lehd_sync.py`.
 
 The reference is `REF/VRPTrainer.py:162-207` (where `REF` is
 `CIAM-Group NCO_code main single_objective-LEHD/`). The aggregated arm it is compared with is
@@ -43,8 +43,9 @@ removes that aggregation.
 - Validation and testing: `POMOInferenceMixin._inference_step`, so `val/reward`,
   `val/reward_greedy` and `val/gap_ref` mean the same thing as in the `lehd-`, `sl-` and `rl-`
   runs.
-- Adam `1e-4`, weight decay `0`, no gradient clipping, `MultiStepLR` with `gamma=0.9` stepped
-  once per epoch, checkpoint on `val/reward`.
+- Adam `1e-4`, no gradient clipping, `MultiStepLR` with `gamma=0.9` replayed once per epoch,
+  checkpoint on `val/reward`. Weight decay is `1e-6` in the shipped script; the reference and
+  the aggregated arm use `0`, so set `WEIGHT_DECAY=0.0` for a like-for-like run.
 
 ## The training loop
 
@@ -108,15 +109,32 @@ because Lightning's automatic scheduler handling is tied to automatic optimizati
 
 ```bash
 .venv/bin/python scripts/verify_lehd_sync.py                       # invariants, no training budget
-.venv/bin/python notebooks/POMO_sl_lehd_sync.py --smoke            # 2 batches, one epoch
-.venv/bin/python notebooks/POMO_sl_lehd_sync.py --precision 32-true --max-epochs 2
-.venv/bin/python notebooks/POMO_sl_lehd_sync.py                    # full 40 epochs, fp32
-.venv/bin/python notebooks/POMO_sl_lehd_sync.py --precision bf16-mixed   # dtype ablation
+.venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py --smoke            # 2 batches, one epoch
+.venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py --precision 32-true --max-epochs 2
+.venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py                    # full 40 epochs, fp32
+.venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py --precision bf16-mixed   # dtype ablation
+.venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py --resume           # continue last.ckpt
 ```
 
 The smoke overrides the batch to 64 and the partials to 128 so the per-action loop is quick;
 the full run uses the reference batch 1024 with no accumulation. `--cache-encoder` is the speed
-ablation.
+ablation. `--resume` continues from `<checkpoints>/<run_name>/last.ckpt` and re-anchors the
+environment's epoch counter so the data seed sequence continues; pass the same `--precision`
+and `--max-epochs` as the original run so the checkpoint directory and LR milestones match.
+`--ckpt-path` resumes from an explicit checkpoint instead.
+
+The shipped SLURM template wraps the same options (cluster settings from
+`submit_rl_scaling.sh`):
+
+```bash
+SMOKE=1 sbatch scripts/submit_lehd_sync.sh                  # pipeline check
+EPOCHS=2 sbatch scripts/submit_lehd_sync.sh                 # pilot
+sbatch scripts/submit_lehd_sync.sh                          # full run
+RESUME=1 EPOCHS=40 sbatch scripts/submit_lehd_sync.sh       # requeue
+```
+
+The run logs to the dedicated SwanLab project `cvrp-lehd-sync`; the aggregated `lehd-` arms
+remain in `cvrp-train-pomo`.
 
 Evaluate the run with the normal drivers; the run prefix is registered as `lehd_sync`:
 
@@ -138,10 +156,11 @@ Evaluate the run with the normal drivers; the run prefix is registered as `lehd_
    schedule changed, not the objective.
 4. **Weights change between steps.** A recording optimizer sees a parameter change after every
    step, unlike the aggregated path.
-5. **Scheduler.** `configure_optimizers` returns only the optimizer; the retained scheduler
-   advances once per epoch.
-6. **Smoke fit.** A one-batch Lightning fit changes the parameters and advances the scheduler
-   once.
+5. **Scheduler and resume.** `configure_optimizers` returns only the optimizer; the retained
+   scheduler is replayed at the start of each epoch (resume-safe), and `resolve_resume` /
+   `reanchor_epoch` are exercised against a temporary checkpoint.
+6. **Smoke fit.** A two-epoch Lightning fit changes the parameters, replays the epoch-1 LR,
+   and uses the decayed learning rate.
 
 ## Reading the results
 
@@ -162,7 +181,8 @@ Evaluate the run with the normal drivers; the run prefix is registered as `lehd_
 | file | role |
 | --- | --- |
 | `src/models/pomo_sl_lehd_stepwise.py` | `LEHDPOMOSLStepwise`, `per_step_teacher_forced_update` |
-| `notebooks/POMO_sl_lehd_sync.py` | training entry point, precision/budget flags |
+| `notebooks/experiments/POMO_sl_lehd_sync.py` | training entry point, precision/budget/resume flags |
+| `scripts/submit_lehd_sync.sh` | SLURM template for the cluster |
 | `scripts/verify_lehd_sync.py` | PASS/FAIL invariant suite |
 | `src/models/__init__.py` | export |
 | `notebooks/eval_pomo.py` | `lehd_sync` registry entry |

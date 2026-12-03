@@ -195,11 +195,13 @@ class LEHDPOMOSLStepwise(LEHDPOMOSL):
     # -- Lightning hooks --------------------------------------------------------
 
     def configure_optimizers(self):
-        """Return the optimizer only; the scheduler is stepped once per epoch by hand.
+        """Return the optimizer only; the scheduler is replayed at the start of each epoch.
 
-        Lightning's automatic scheduler stepping is tied to automatic optimization. Keeping
-        the scheduler out of the returned config and stepping it in ``on_train_epoch_end``
-        makes the reference's "decay once per epoch" explicit and avoids a double step.
+        Lightning's automatic scheduler stepping is tied to automatic optimization, and a
+        scheduler returned here is not restored correctly alongside a manually stepped
+        optimizer. Keeping it out of the returned config and replaying it in
+        ``on_train_epoch_start`` makes the reference's "decay once per epoch" explicit,
+        resume-safe, and free of a double step.
         """
         configured = super().configure_optimizers()
         if isinstance(configured, tuple):
@@ -214,10 +216,18 @@ class LEHDPOMOSLStepwise(LEHDPOMOSL):
         self._manual_scheduler = None
         return configured
 
-    def on_train_epoch_end(self) -> None:
-        """Regenerate the next epoch's partials, then decay the LR once."""
-        super().on_train_epoch_end()
-        if self._manual_scheduler is not None:
+    def on_train_epoch_start(self) -> None:
+        """Replay the epoch LR schedule up to the current epoch.
+
+        Lightning restores the optimizer's learning rate from the checkpoint, but not this
+        scheduler's ``last_epoch``: the scheduler is deliberately not returned from
+        ``configure_optimizers``, so it is not checkpointed. Stepping here, rather than at the
+        end of an epoch, makes a resumed run land on the same LR as a fresh run at the same
+        epoch and avoids a double step.
+        """
+        if self._manual_scheduler is None:
+            return
+        while self._manual_scheduler.last_epoch < self.current_epoch:
             self._manual_scheduler.step()
 
     def training_step(self, batch, batch_idx: int):

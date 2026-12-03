@@ -15,6 +15,7 @@ that the scheduler advances once per epoch. A final group runs one tiny Lightnin
 from __future__ import annotations
 
 import sys
+import tempfile
 
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from src.models.pomo_sl_lehd_stepwise import (  # noqa: E402
     LEHDPOMOSLStepwise,
     per_step_teacher_forced_update,
 )
+from src.utils.comparison import reanchor_epoch, resolve_resume  # noqa: E402
 
 DATA = Path("data/CVRP/testing dataset/vrp100_test_lkh.txt")
 
@@ -180,8 +182,8 @@ def verify_weights_change_between_steps() -> None:
 
 
 def verify_scheduler_plumbing() -> None:
-    """configure_optimizers returns the optimizer only and exposes the manual scheduler."""
-    print("\n[4/5] manual scheduler plumbing")
+    """The scheduler is retained and the resume helpers anchor the epoch."""
+    print("\n[4/5] scheduler and resume plumbing")
     module = build_module(
         4,
         optimizer_kwargs={"lr": 1e-4, "weight_decay": 0.0},
@@ -192,22 +194,49 @@ def verify_scheduler_plumbing() -> None:
     configured = module.configure_optimizers()
     check("configure_optimizers returns only the optimizer(s)", not isinstance(configured, tuple))
     scheduler = module._manual_scheduler
-    check("the scheduler is retained for manual stepping", scheduler is not None)
-    before = scheduler.last_epoch
-    # Keep PyTorch's expected order (optimizer then scheduler); the optimizer has no
-    # gradients here, so this is a no-op that only silences the ordering warning.
-    scheduler.optimizer.step()
-    scheduler.step()
+    check("the scheduler is retained for manual replay", scheduler is not None)
     check(
-        "stepping the manual scheduler advances one epoch",
-        scheduler.last_epoch == before + 1,
-        f"{before} -> {scheduler.last_epoch}",
+        "the scheduler starts at epoch 0",
+        scheduler is not None and scheduler.last_epoch == 0,
+        str(None if scheduler is None else scheduler.last_epoch),
     )
+
+    # Resume helpers: `resolve_resume` finds last.ckpt (or an explicit path) and
+    # `reanchor_epoch` sets the environment's epoch counter one past the checkpoint.
+    with tempfile.TemporaryDirectory() as tmp:
+        run_dir = Path(tmp) / "run"
+        run_dir.mkdir()
+        checkpoint = run_dir / "last.ckpt"
+        torch.save({"epoch": 3}, checkpoint)
+        resolved = resolve_resume(
+            resume=True, ckpt_path=None, checkpoint_dir=run_dir
+        )
+        check("resolve_resume finds last.ckpt", Path(resolved) == checkpoint, str(resolved))
+        explicit = resolve_resume(
+            resume=False, ckpt_path=str(checkpoint), checkpoint_dir=run_dir
+        )
+        check("resolve_resume accepts an explicit checkpoint", Path(explicit) == checkpoint)
+        try:
+            resolve_resume(resume=True, ckpt_path=str(checkpoint), checkpoint_dir=run_dir)
+        except ValueError:
+            both_rejected = True
+        else:
+            both_rejected = False
+        check("resolve_resume rejects --resume with --ckpt-path", both_rejected)
+
+        env = LEHDEvalCVRPEnv(num_loc=4, capacity=50.0)
+        env._epoch = 0
+        reanchor_epoch(env, str(checkpoint))
+        check(
+            "reanchor_epoch continues after the checkpoint epoch",
+            env._epoch == 4,
+            f"{env._epoch}",
+        )
 
 
 def verify_smoke_fit() -> None:
-    """One tiny Lightning fit with the manual-optimization module."""
-    print("\n[5/5] one-batch Lightning fit")
+    """A two-epoch Lightning fit with the manual-optimization module."""
+    print("\n[5/5] two-epoch Lightning fit")
     from lightning.pytorch import Trainer
 
     torch.manual_seed(0)
@@ -232,7 +261,7 @@ def verify_smoke_fit() -> None:
         dataloader_num_workers=0,
     )
     trainer = Trainer(
-        max_epochs=1,
+        max_epochs=2,
         limit_train_batches=1,
         limit_val_batches=0,
         logger=False,
@@ -250,9 +279,15 @@ def verify_smoke_fit() -> None:
         f"{before:.6f} -> {parameter_checksum(module):.6f}",
     )
     check(
-        "the scheduler advances once for the epoch",
+        "the epoch LR schedule replays to the second epoch",
         module._manual_scheduler is not None and module._manual_scheduler.last_epoch == 1,
         str(None if module._manual_scheduler is None else module._manual_scheduler.last_epoch),
+    )
+    lr = float(module.optimizers().param_groups[0]["lr"])
+    check(
+        "the second epoch uses the decayed LR",
+        abs(lr - 1e-4 * 0.9) < 1e-12,
+        f"{lr:.3e}",
     )
 
 

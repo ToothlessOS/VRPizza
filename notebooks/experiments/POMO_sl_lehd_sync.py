@@ -15,9 +15,10 @@ Why a separate script rather than a flag:
 
 Run it with the project's virtualenv::
 
-    .venv/bin/python notebooks/POMO_sl_lehd_sync.py --smoke
-    .venv/bin/python notebooks/POMO_sl_lehd_sync.py --precision 32-true --max-epochs 2
-    .venv/bin/python notebooks/POMO_sl_lehd_sync.py                  # full 40 epochs
+    .venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py --smoke
+    .venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py --precision 32-true --max-epochs 2
+    .venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py                  # full 40 epochs
+    .venv/bin/python notebooks/experiments/POMO_sl_lehd_sync.py --resume       # continue last.ckpt
 
 The partial dataset keys its one-``w``-per-batch draw by ``index // effective_batch_size``.
 This arm uses the whole effective batch as one forward, so the draw is one ``w`` per optimizer
@@ -41,6 +42,7 @@ from rl4co.utils.trainer import RL4COTrainer
 
 from src.envs import LEHDCVRPEnv, project_root
 from src.models import LEHDPOMOSLStepwise
+from src.utils.comparison import reanchor_epoch, resolve_resume
 
 # --------------------------------------------------------------------------------------
 # Configuration
@@ -59,9 +61,10 @@ EFFECTIVE_BATCH_SIZE = 1024
 TRAIN_PARTIALS = 999_000
 MAX_EPOCHS = 40
 
-# LEHD: Adam 1e-4, no weight decay, MultiStepLR gamma 0.9 stepped once per epoch.
+# LEHD: Adam 1e-4, MultiStepLR gamma 0.9 stepped once per epoch. Weight decay is 1e-6 here;
+# the reference and the aggregated arm use 0, so a like-for-like run should set this to 0.
 LR = 1e-4
-WEIGHT_DECAY = 0.0
+WEIGHT_DECAY = 1e-6
 LR_GAMMA = 0.9
 
 VAL_BATCH_SIZE = 256
@@ -76,6 +79,10 @@ GRADIENT_CLIP_VAL = None
 # The reference runs fp32. bf16-mixed is available as an ablation; the CE is always computed
 # in float32 from the logits, so the dtype only affects the network forward.
 DEFAULT_PRECISION = "32-true"
+
+# A dedicated SwanLab project: the sync arm has a different update schedule, so keeping it
+# separate from `cvrp-train-pomo` makes its curves easy to find and compare.
+SWANLAB_PROJECT = "cvrp-lehd-sync"
 
 
 def _precision_tag(precision: str) -> str:
@@ -109,6 +116,23 @@ def parse_args() -> argparse.Namespace:
         help="reuse the first step's encoder output within a batch (faster, stale after the "
         "first update; not the reference behaviour)",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue from <checkpoints>/<run_name>/last.ckpt; pass the same --precision and "
+        "--max-epochs as the original run so the directory and LR schedule match",
+    )
+    parser.add_argument(
+        "--ckpt-path",
+        default=None,
+        help="explicit checkpoint to resume from (mutually exclusive with --resume)",
+    )
+    parser.add_argument(
+        "--num-workers",
+        type=int,
+        default=None,
+        help="override DATALOADER_WORKERS",
+    )
     return parser.parse_args()
 
 
@@ -120,7 +144,9 @@ def main() -> None:
     max_epochs = MAX_EPOCHS if args.max_epochs is None else args.max_epochs
     val_data_size = VAL_DATA_SIZE
     val_batch_size = VAL_BATCH_SIZE
-    dataloader_workers = DATALOADER_WORKERS
+    dataloader_workers = (
+        DATALOADER_WORKERS if args.num_workers is None else args.num_workers
+    )
     num_augment = NUM_AUGMENT
     batch_size = EFFECTIVE_BATCH_SIZE
     run_name = (
@@ -139,6 +165,11 @@ def main() -> None:
         batch_size = 64
         run_name = f"{run_name}-smoke"
 
+    checkpoint_dir = Path(project_root()) / "checkpoints" / run_name
+    resume_path = resolve_resume(
+        resume=args.resume, ckpt_path=args.ckpt_path, checkpoint_dir=checkpoint_dir
+    )
+
     env = LEHDCVRPEnv(
         data_path=DATA_PATH,
         val_data_path=VAL_DATA_PATH,
@@ -147,6 +178,10 @@ def main() -> None:
         val_instances=val_data_size // 10,
         effective_batch_size=batch_size,
     )
+    if resume_path is not None:
+        # The env's epoch counter is not in the checkpoint; anchor it so the first dataset
+        # after the resume continues the seed sequence instead of replaying earlier draws.
+        reanchor_epoch(env, resume_path)
 
     model = LEHDPOMOSLStepwise(
         env,
@@ -159,7 +194,10 @@ def main() -> None:
         val_data_size=val_data_size,
         optimizer_kwargs={"lr": LR, "weight_decay": WEIGHT_DECAY},
         lr_scheduler="MultiStepLR",
-        lr_scheduler_kwargs={"milestones": list(range(1, max_epochs)), "gamma": LR_GAMMA},
+        lr_scheduler_kwargs={
+            "milestones": list(range(1, max_epochs)),
+            "gamma": LR_GAMMA,
+        },
         lr_scheduler_interval="epoch",
         num_augment=num_augment,
         # Load-bearing: the dataset's one-w-per-effective-batch draw assumes sequential row
@@ -181,11 +219,14 @@ def main() -> None:
         f"val:   {env.num_trajectories('val'):,} held-out trajectories, "
         f"num_augment={num_augment}"
     )
+    print(
+        f"resume: {resume_path}" if resume_path is not None else "resume: fresh run",
+    )
 
     callbacks = [RichModelSummary(max_depth=3)]
     if not args.smoke:
         checkpoint_callback = ModelCheckpoint(
-            dirpath=Path(project_root()) / "checkpoints" / run_name,
+            dirpath=checkpoint_dir,
             filename="epoch_{epoch:03d}",
             auto_insert_metric_name=False,
             save_top_k=1,
@@ -198,7 +239,9 @@ def main() -> None:
     # would be discovered as the `lehd_sync` label and could shadow the real run.
 
     logger = (
-        False if args.smoke else SwanLabLogger(project="cvrp-train-pomo", experiment_name=run_name)
+        False
+        if args.smoke
+        else SwanLabLogger(project=SWANLAB_PROJECT, experiment_name=run_name)
     )
 
     trainer = RL4COTrainer(
@@ -213,7 +256,7 @@ def main() -> None:
         gradient_clip_val=GRADIENT_CLIP_VAL,
         enable_checkpointing=not args.smoke,
     )
-    trainer.fit(model)
+    trainer.fit(model, ckpt_path=resume_path)
 
 
 if __name__ == "__main__":
