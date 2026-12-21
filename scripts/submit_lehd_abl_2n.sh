@@ -38,7 +38,7 @@
 #SBATCH -c 16
 #SBATCH --mem-per-cpu=4G
 #SBATCH --job-name=LEHD-ABL-2N
-#SBATCH --partition=research-gpu
+#SBATCH --partition=mix-gpu
 #SBATCH --gres=gpu:l20:1
 #SBATCH --qos=qos_research
 #SBATCH --time=4-00:00:00
