@@ -3,7 +3,9 @@
 # submit_lehd.sh - train POMO on LEHD's partial-solution objective.
 # Usage: sbatch scripts/submit_lehd.sh
 #
-# The run is 40 epochs x 999k partials at an effective batch of 1024 (128 x 8 accumulation).
+# The run is 40 epochs x 999k partials at an effective batch of 1024 (microbatch 1024, no
+# accumulation) with the shared six-run ablation recipe: LR 1e-4, WD 1e-6, gamma 1.0,
+# bf16-mixed, gradient clip 1.0. Set ACTION_SPACE=2n for the 2N action-space arm.
 # A partial averages ~52 customers, roughly half a full-trajectory row, so the compute is
 # comparable to the existing 20M-row supervised run. Host memory is the first thing that
 # breaks, not the GPU: rl4co forces spawn, so each of the 8 DataLoader workers re-imports
@@ -34,7 +36,9 @@ export OMP_NUM_THREADS=2
 export MKL_NUM_THREADS=2
 
 mkdir -p logs/lehd
-PYTHONUNBUFFERED=1 .venv/bin/python notebooks/POMO_sl_lehd.py > logs/lehd/train.log 2>&1
+ACTION_SPACE=${ACTION_SPACE:-n+1}
+PYTHONUNBUFFERED=1 .venv/bin/python notebooks/POMO_sl_lehd.py \
+    --action-space "$ACTION_SPACE" > logs/lehd/train.log 2>&1
 
 #------------------------
 # Usage

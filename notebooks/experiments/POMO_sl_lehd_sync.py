@@ -10,8 +10,9 @@ Why a separate script rather than a flag:
 
 * the reference recomputes the encoder at every train step because the weights change between
   steps, so the effective batch is a single 1024-row forward with no gradient accumulation;
-* the reference runs fp32; the aggregated arm runs bf16-mixed. Precision is a CLI choice here
-  so the stability experiment can isolate the schedule from the dtype.
+* the reference runs fp32; the shared six-run recipe uses bf16-mixed for both arms.
+  Precision remains a CLI choice so the stability experiment can isolate the schedule from
+  the dtype.
 
 Run it with the project's virtualenv::
 
@@ -40,8 +41,8 @@ from swanlab.integration.pytorch_lightning import SwanLabLogger
 
 from rl4co.utils.trainer import RL4COTrainer
 
-from src.envs import LEHDCVRPEnv, project_root
-from src.models import LEHDPOMOSLStepwise
+from src.envs import LEHD2NCVRPEnv, LEHDCVRPEnv, project_root
+from src.models import LEHDPOMOSLStepwise, LEHDPOMOSLStepwiseTwoN
 from src.utils.comparison import reanchor_epoch, resolve_resume
 
 # --------------------------------------------------------------------------------------
@@ -61,11 +62,11 @@ EFFECTIVE_BATCH_SIZE = 1024
 TRAIN_PARTIALS = 999_000
 MAX_EPOCHS = 40
 
-# LEHD: Adam 1e-4, MultiStepLR gamma 0.9 stepped once per epoch. Weight decay is 1e-6 here;
-# the reference and the aggregated arm use 0, so a like-for-like run should set this to 0.
+# Shared six-run ablation recipe (matches POMO_og_scaling.py): Adam 1e-4, weight decay
+# 1e-6, constant LR (gamma 1.0), gradient clip 1.0, bf16-mixed.
 LR = 1e-4
 WEIGHT_DECAY = 1e-6
-LR_GAMMA = 0.9
+LR_GAMMA = 1.0
 
 VAL_BATCH_SIZE = 256
 VAL_DATA_SIZE = 10_000
@@ -73,16 +74,18 @@ NUM_AUGMENT = 8
 
 DATALOADER_WORKERS = 8
 
-# LEHD does not clip gradients.
-GRADIENT_CLIP_VAL = None
+# Shared six-run ablation recipe: the RL4COTrainer default clip, as in POMO_og_scaling.py.
+GRADIENT_CLIP_VAL = 1.0
 
-# The reference runs fp32. bf16-mixed is available as an ablation; the CE is always computed
-# in float32 from the logits, so the dtype only affects the network forward.
-DEFAULT_PRECISION = "32-true"
+# Shared six-run ablation recipe: bf16-mixed for every arm, including this one. The CE is
+# always computed in float32 from the logits, so the dtype only affects the network forward.
+DEFAULT_PRECISION = "bf16-mixed"
 
 # A dedicated SwanLab project: the sync arm has a different update schedule, so keeping it
 # separate from `cvrp-train-pomo` makes its curves easy to find and compare.
-SWANLAB_PROJECT = "cvrp-lehd-sync"
+# SwanLab projects for the six-run ablation: N+1 and 2N are kept in separate projects.
+SWANLAB_PROJECT_N_PLUS_ONE = "cvrp-lehd-n-1"
+SWANLAB_PROJECT_TWO_N = "cvrp-lehd-2n"
 
 
 def _precision_tag(precision: str) -> str:
@@ -133,6 +136,12 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="override DATALOADER_WORKERS",
     )
+    parser.add_argument(
+        "--action-space",
+        choices=("n+1", "2n"),
+        default="n+1",
+        help="POMO's N+1 action space or LEHD's 2N (direct/via-depot) action space",
+    )
     return parser.parse_args()
 
 
@@ -149,8 +158,13 @@ def main() -> None:
     )
     num_augment = NUM_AUGMENT
     batch_size = EFFECTIVE_BATCH_SIZE
+    action_space = args.action_space
+    swanlab_project = (
+        SWANLAB_PROJECT_TWO_N if action_space == "2n" else SWANLAB_PROJECT_N_PLUS_ONE
+    )
+    run_label = "lehd_sync_abl_2n" if action_space == "2n" else "lehd_sync_abl"
     run_name = (
-        f"lehd_sync-vrp100-lr-{LR}-wd-{WEIGHT_DECAY}"
+        f"{run_label}-vrp100-lr-{LR}-wd-{WEIGHT_DECAY}-g{LR_GAMMA}"
         f"-B-{EFFECTIVE_BATCH_SIZE}-p-{_precision_tag(args.precision)}"
     )
 
@@ -170,7 +184,9 @@ def main() -> None:
         resume=args.resume, ckpt_path=args.ckpt_path, checkpoint_dir=checkpoint_dir
     )
 
-    env = LEHDCVRPEnv(
+    env_cls = LEHD2NCVRPEnv if action_space == "2n" else LEHDCVRPEnv
+    model_cls = LEHDPOMOSLStepwiseTwoN if action_space == "2n" else LEHDPOMOSLStepwise
+    env = env_cls(
         data_path=DATA_PATH,
         val_data_path=VAL_DATA_PATH,
         num_loc=NUM_LOC,
@@ -183,7 +199,7 @@ def main() -> None:
         # after the resume continues the seed sequence instead of replaying earlier draws.
         reanchor_epoch(env, resume_path)
 
-    model = LEHDPOMOSLStepwise(
+    model = model_cls(
         env,
         cache_encoder=args.cache_encoder,
         # `batch_size` is the DataLoader batch and also the effective update batch: the
@@ -208,12 +224,13 @@ def main() -> None:
 
     chunks = -(-train_partials // batch_size)
     print(
-        f"train: {train_partials:,} partials per epoch, {max_epochs} epochs, "
-        f"{chunks:,} w draws; one optimizer step per teacher action"
+        f"train: {action_space} action space, {train_partials:,} partials per epoch, "
+        f"{max_epochs} epochs, {chunks:,} w draws; one optimizer step per teacher action"
     )
     print(
-        f"       batch {batch_size} (no accumulation), precision {args.precision}, "
-        f"cache_encoder={args.cache_encoder}"
+        f"       batch {batch_size} (no accumulation), lr {LR}, wd {WEIGHT_DECAY}, "
+        f"gamma {LR_GAMMA}, precision {args.precision}, clip {GRADIENT_CLIP_VAL}, "
+        f"cache_encoder={args.cache_encoder}, swanlab={swanlab_project}"
     )
     print(
         f"val:   {env.num_trajectories('val'):,} held-out trajectories, "
@@ -241,7 +258,7 @@ def main() -> None:
     logger = (
         False
         if args.smoke
-        else SwanLabLogger(project=SWANLAB_PROJECT, experiment_name=run_name)
+        else SwanLabLogger(project=swanlab_project, experiment_name=run_name)
     )
 
     trainer = RL4COTrainer(

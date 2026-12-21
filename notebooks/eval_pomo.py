@@ -75,12 +75,21 @@ import numpy as np
 import torch
 from tensordict.tensordict import TensorDict
 
-from src.envs import EvalCVRPEnv, InstanceSet, load_instances, project_root
+from src.envs import (
+    Eval2NCVRPEnv,
+    EvalCVRPEnv,
+    InstanceSet,
+    load_instances,
+    project_root,
+)
 from src.mcts import POMOMCTSConfig, SearchStatistics, solve_batch_with_pomo_mcts
 from src.models import (
     LEHDPOMORL,
+    LEHDPOMORLTwoN,
     LEHDPOMOSL,
     LEHDPOMOSLStepwise,
+    LEHDPOMOSLStepwiseTwoN,
+    LEHDPOMOSLTwoN,
     POMORL,
     POMOSIL,
     POMOSL,
@@ -133,6 +142,14 @@ MODEL_CLASSES = {
     "rl_20m": POMORL,
     "rl_1m": POMORL,
     "rl_100k": POMORL,
+    # Six-run action-space ablation recipe (constant LR, WD 1e-6, bf16). The N+1 labels
+    # rerun the existing POMO arms under the shared recipe; the 2N labels use the 2N env.
+    "lehd_abl": LEHDPOMOSL,
+    "lehd_sync_abl": LEHDPOMOSLStepwise,
+    "lehd_rl_shared_abl": LEHDPOMORL,
+    "lehd_abl_2n": LEHDPOMOSLTwoN,
+    "lehd_sync_abl_2n": LEHDPOMOSLStepwiseTwoN,
+    "lehd_rl_shared_abl_2n": LEHDPOMORLTwoN,
 }
 
 #: Suffix a result label carries when the search produced it.
@@ -794,12 +811,13 @@ def evaluate(
             label
             for label, model in models.items()
             if isinstance(model, SILRCLEHDLitModule)
+            or getattr(model, "two_n_actions", False)
         ]
         if unsupported:
             raise ValueError(
-                f"--mcts reaches into POMO's encoder/decoder cache and is not supported "
-                f"for the LEHD backbone ({', '.join(sorted(unsupported))}); evaluate it "
-                "with the plain rollout or notebooks/eval_rrc.py"
+                f"--mcts reaches into POMO's encoder/decoder cache and assumes the N+1 "
+                f"action space, so it is not supported for {', '.join(sorted(unsupported))}; "
+                "evaluate these with the plain rollout or notebooks/eval_rrc.py"
             )
     labels = [
         method_label(label, searched)
@@ -815,11 +833,14 @@ def evaluate(
         # One environment per size. `num_loc` must equal N: rl4co picks multi-start nodes as
         # `arange(num_starts) % generator.num_loc + 1`, so a smaller value would confine every
         # start to the first `num_loc` customers and quietly weaken the rollout.
-        env = EvalCVRPEnv(
-            num_loc=int(num_loc), capacity=float(inst.capacity[positions].max())
-        )
-        for model in models.values():
-            model.env = env
+        capacity = float(inst.capacity[positions].max())
+        env = EvalCVRPEnv(num_loc=int(num_loc), capacity=capacity)
+        env_two_n = Eval2NCVRPEnv(num_loc=int(num_loc), capacity=capacity)
+        envs = {}
+        for label, model in models.items():
+            model_env = env_two_n if getattr(model, "two_n_actions", False) else env
+            model.env = model_env
+            envs[label] = model_env
 
         size = batch_override or batch_size_for(int(num_loc))
         if search_cfg is not None:
@@ -844,7 +865,7 @@ def evaluate(
                         continue
 
                     plain, plain_gap, tour, gap, run_stats = run_search_batch(
-                        model, batch, scale, env, search_cfg
+                        model, batch, scale, envs[label], search_cfg
                     )
                     searched = method_label(label, True)
                     tours[label][chunk], gaps[label][chunk] = plain, plain_gap

@@ -36,6 +36,7 @@ import numpy as np
 
 __all__ = [
     "RouteWindow",
+    "actions_to_2n",
     "actions_to_routes",
     "cost_from_flags",
     "flat_to_routes",
@@ -324,6 +325,54 @@ def parse_window_actions(
     if seen != set(int(value) for value in sorted_ids):
         raise ValueError("decoded customers are not the window's customer set")
     return pairs
+
+
+def actions_to_2n(actions: np.ndarray, n_customers: int) -> np.ndarray:
+    """Convert a POMO ``0 = depot, 1..w`` action sequence to LEHD's 2N encoding.
+
+    A route boundary is the depot token ``0`` followed by a customer. In the 2N
+    action space it is one action: the customer's *via-depot* channel. Actions are
+    flat and zero-based, mirroring the reference's ``(customer, flag)`` columns:
+
+    * ``0 .. n-1``: direct visit to customer ``c = a + 1``;
+    * ``n .. 2n-1``: via-depot visit to customer ``c = a - n + 1``.
+
+    The final return to the depot is implicit, so the result contains one action
+    per customer in ``actions`` and no depot tokens.
+
+    Args:
+        actions: ``[T]`` POMO actions after the forced start. ``0`` is the depot and
+            ``1..n_customers`` are local customer ids.
+        n_customers: Window width ``w`` (the number of customers in the partial).
+
+    Returns:
+        ``[w - 1]`` int64 actions in the 2N encoding.
+
+    Raises:
+        ValueError: If a customer id is out of range, or the sequence ends with a
+            dangling depot token.
+    """
+    actions = np.asarray(actions, dtype=np.int64)
+    n_customers = int(n_customers)
+    out: list[int] = []
+    pending_depot = False
+    for raw in actions.tolist():
+        action = int(raw)
+        if action == 0:
+            pending_depot = True
+            continue
+        if not 1 <= action <= n_customers:
+            raise ValueError(
+                f"customer id {action} outside [1, {n_customers}] in action sequence"
+            )
+        if pending_depot:
+            out.append(n_customers + action - 1)
+        else:
+            out.append(action - 1)
+        pending_depot = False
+    if pending_depot:
+        raise ValueError("action sequence ends with a dangling depot token")
+    return np.asarray(out, dtype=np.int64)
 
 
 def flat_to_routes(customers: np.ndarray, flags: np.ndarray) -> list[np.ndarray]:

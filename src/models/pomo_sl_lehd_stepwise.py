@@ -76,7 +76,10 @@ def per_step_teacher_forced_update(
             policy must expose rl4co's ``encoder(td) -> (hidden, init)`` and
             ``decoder(td, hidden, num_starts) -> (logits, mask)``, with the decoder's
             ``pre_decoder_hook`` called between them as ``AutoregressivePolicy`` does.
-        batch: A partial batch carrying ``actions [B, T]`` and ``valid [B, T]``.
+            Optional ``actions_key`` / ``valid_key`` attributes select which batch fields
+            carry the teacher sequence (defaults ``"actions"`` / ``"valid"``; the 2N arms
+            use ``"actions_2n"`` / ``"valid_2n"``).
+        batch: A partial batch carrying the teacher actions and validity mask ``[B, T]``.
         optimizer: The optimizer stepped once per active action. Ignored when
             ``perform_steps`` is false.
         perform_steps: When false, compute the per-step losses without backward or optimizer
@@ -92,8 +95,10 @@ def per_step_teacher_forced_update(
     Raises:
         RuntimeError: If the batch has no active teacher actions.
     """
-    actions = batch["actions"]
-    valid = batch["valid"]
+    actions_key = getattr(module, "actions_key", "actions")
+    valid_key = getattr(module, "valid_key", "valid")
+    actions = batch[actions_key]
+    valid = batch[valid_key]
     td = module.env.reset_partial(batch)
 
     cache_encoder = bool(getattr(module, "cache_encoder", False))

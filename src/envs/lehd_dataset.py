@@ -37,7 +37,7 @@ from torch.utils.data import Dataset
 from src.envs.dataset import build_index
 from src.envs.parser import resolve_data_path
 from src.envs.tagged_reader import TaggedFileReader
-from src.lehd.subpath import sample_window, split_routes
+from src.lehd.subpath import actions_to_2n, sample_window, split_routes
 
 __all__ = ["LEHDPartialDataset", "collate_partials"]
 
@@ -56,6 +56,9 @@ class LEHDPartialDataset(TaggedFileReader, Dataset):
         w_min: Minimum window length, inclusive. LEHD uses 4.
         w_max: Maximum window length, inclusive. Defaults to the file's ``N``.
         seed: Base seed; callers pass ``seed + epoch``.
+        emit_two_n: If true, also emit ``actions_2n`` in LEHD's 2N encoding (one
+            action per remaining customer, no depot tokens). ``actions`` stays in
+            the N+1 convention so existing arms and RRC are unaffected.
     """
 
     @staticmethod
@@ -72,6 +75,7 @@ class LEHDPartialDataset(TaggedFileReader, Dataset):
         w_min: int = 4,
         w_max: int | None = None,
         seed: int = 0,
+        emit_two_n: bool = False,
     ) -> None:
         super().__init__()
         self.path = resolve_data_path(path)
@@ -123,6 +127,7 @@ class LEHDPartialDataset(TaggedFileReader, Dataset):
             dtype=np.int64,
         )
         self.seed = int(seed)
+        self.emit_two_n = bool(emit_two_n)
 
     def __len__(self) -> int:
         """Number of partial solutions exposed this epoch."""
@@ -152,7 +157,7 @@ class LEHDPartialDataset(TaggedFileReader, Dataset):
         rng = np.random.default_rng([self.seed, instance])
         window = sample_window(routes, record["locs"], record["demand"], w, rng)
 
-        return {
+        item = {
             "depot": record["depot"],
             "locs": window.locs_w,
             "demand": window.demand_w,
@@ -163,6 +168,9 @@ class LEHDPartialDataset(TaggedFileReader, Dataset):
             "actions": window.actions,
             "num_loc": np.int64(w),
         }
+        if self.emit_two_n:
+            item["actions_2n"] = actions_to_2n(window.actions, w)
+        return item
 
 
 def collate_partials(batch: list[dict[str, np.ndarray | np.generic]]) -> TensorDict:
@@ -201,36 +209,50 @@ def collate_partials(batch: list[dict[str, np.ndarray | np.generic]]) -> TensorD
         actions[row, :span] = item["actions"]
         valid[row, :span] = True
 
-    return TensorDict(
-        {
-            # float32 explicitly: sample_window promotes demand to float64 for exact geometry,
-            # and the policy's linear layers are float32. numpy's dtype would leak through.
-            "depot": torch.as_tensor(
-                np.stack([item["depot"] for item in batch]), dtype=torch.float32
-            ),
-            "locs": torch.as_tensor(
-                np.stack([item["locs"] for item in batch]), dtype=torch.float32
-            ),
-            "demand": torch.as_tensor(
-                np.stack([item["demand"] for item in batch]), dtype=torch.float32
-            ),
-            "capacity": torch.as_tensor(
-                np.stack([item["capacity"] for item in batch]), dtype=torch.float32
-            ),
-            "cost": torch.as_tensor(
-                np.stack([item["cost"] for item in batch]), dtype=torch.float32
-            ),
-            "start_node": torch.as_tensor(
-                np.stack([item["start_node"] for item in batch]), dtype=torch.int64
-            ),
-            "used_capacity0": torch.as_tensor(
-                np.stack([item["used_capacity0"] for item in batch]), dtype=torch.float32
-            ),
-            "actions": torch.as_tensor(actions),
-            "valid": torch.as_tensor(valid),
-            "num_loc": torch.as_tensor(
-                np.stack([item["num_loc"] for item in batch]), dtype=torch.int64
-            ),
-        },
-        batch_size=[size],
-    )
+    fields = {
+        # float32 explicitly: sample_window promotes demand to float64 for exact geometry,
+        # and the policy's linear layers are float32. numpy's dtype would leak through.
+        "depot": torch.as_tensor(
+            np.stack([item["depot"] for item in batch]), dtype=torch.float32
+        ),
+        "locs": torch.as_tensor(
+            np.stack([item["locs"] for item in batch]), dtype=torch.float32
+        ),
+        "demand": torch.as_tensor(
+            np.stack([item["demand"] for item in batch]), dtype=torch.float32
+        ),
+        "capacity": torch.as_tensor(
+            np.stack([item["capacity"] for item in batch]), dtype=torch.float32
+        ),
+        "cost": torch.as_tensor(
+            np.stack([item["cost"] for item in batch]), dtype=torch.float32
+        ),
+        "start_node": torch.as_tensor(
+            np.stack([item["start_node"] for item in batch]), dtype=torch.int64
+        ),
+        "used_capacity0": torch.as_tensor(
+            np.stack([item["used_capacity0"] for item in batch]), dtype=torch.float32
+        ),
+        "actions": torch.as_tensor(actions),
+        "valid": torch.as_tensor(valid),
+        "num_loc": torch.as_tensor(
+            np.stack([item["num_loc"] for item in batch]), dtype=torch.int64
+        ),
+    }
+
+    if "actions_2n" in batch[0]:
+        width = widths.pop()
+        lengths = {int(item["actions_2n"].size) for item in batch}
+        if lengths != {width - 1}:
+            raise ValueError(
+                f"every row must carry w - 1 = {width - 1} 2N actions, got {sorted(lengths)}"
+            )
+        actions_2n = np.stack(
+            [np.asarray(item["actions_2n"], dtype=np.int64) for item in batch]
+        )
+        fields["actions_2n"] = torch.as_tensor(actions_2n)
+        fields["valid_2n"] = torch.ones(
+            (size, width - 1), dtype=torch.bool
+        )
+
+    return TensorDict(fields, batch_size=[size])

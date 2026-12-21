@@ -194,3 +194,14 @@ Evaluate the run with the normal drivers; the run prefix is registered as `lehd_
 Caveat on cost: the POMO encoder is six layers, the reference's is one, and the per-step loop
 recomputes it at every action. Run the smoke, then a 1-2 epoch pilot, before committing to 40
 epochs.
+
+## Current shared six-run config and 2N variant
+
+The script's constants were updated for the six-run action-space ablation: default precision
+is `bf16-mixed` (not fp32), weight decay is `1e-6`, LR is constant (`gamma = 1.0`), gradient
+clip is `1.0`, and batch is `1024` with no accumulation. The run label is now
+`lehd_sync_abl`. A 2N action-space version is available with `--action-space 2n`
+(`LEHDPOMOSLStepwiseTwoN`, label `lehd_sync_abl_2n`); in 2N every window has exactly `w - 1`
+actions, so this arm takes `w - 1` updates per batch and matches the reference's update
+count. See [LEHD_2N.md](LEHD_2N.md). The earlier reference-recipe numbers above describe
+the original `lehd_sync-` runs, which are kept for comparison.

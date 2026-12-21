@@ -3,7 +3,8 @@
 # submit_lehd_sync.sh - per-action ("sync") LEHD training on one GPU.
 #
 # Usage:
-#     sbatch scripts/submit_lehd_sync.sh                          # full 40 epochs, fp32
+#     sbatch scripts/submit_lehd_sync.sh                          # full 40 epochs, bf16-mixed
+    ACTION_SPACE=2n sbatch scripts/submit_lehd_sync.sh           # 2N action-space arm
 #     EPOCHS=2 sbatch scripts/submit_lehd_sync.sh                 # short pilot
 #     SMOKE=1 sbatch scripts/submit_lehd_sync.sh                  # pipeline check
 #     RESUME=1 EPOCHS=40 sbatch scripts/submit_lehd_sync.sh       # continue last.ckpt
@@ -48,14 +49,15 @@ export MKL_NUM_THREADS=2
 mkdir -p logs/lehd_sync
 LOG_DIR=logs/lehd_sync
 
-PRECISION=${PRECISION:-32-true}
+PRECISION=${PRECISION:-bf16-mixed}
 EPOCHS=${EPOCHS:-40}
 RESUME=${RESUME:-0}
 CACHE_ENCODER=${CACHE_ENCODER:-0}
 NUM_WORKERS=${NUM_WORKERS:-8}
 SMOKE=${SMOKE:-0}
+ACTION_SPACE=${ACTION_SPACE:-n+1}
 
-ARGS=(--precision "$PRECISION" --max-epochs "$EPOCHS" --num-workers "$NUM_WORKERS")
+ARGS=(--precision "$PRECISION" --max-epochs "$EPOCHS" --num-workers "$NUM_WORKERS" --action-space "$ACTION_SPACE")
 if [ "$CACHE_ENCODER" = "1" ]; then
     ARGS+=(--cache-encoder)
 fi
@@ -68,7 +70,7 @@ fi
 
 LOG="$LOG_DIR/sync-$(date +%Y%m%d-%H%M%S).log"
 echo "precision=$PRECISION epochs=$EPOCHS resume=$RESUME cache_encoder=$CACHE_ENCODER" \
-     "workers=$NUM_WORKERS smoke=$SMOKE -> $LOG"
+     "workers=$NUM_WORKERS smoke=$SMOKE action_space=$ACTION_SPACE -> $LOG"
 
 # `.venv/bin/python` rather than `uv run`: `uv sync` above has already built the environment,
 # and a concurrent `uv run` would contend on the lock.

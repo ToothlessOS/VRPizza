@@ -188,6 +188,16 @@ Compute is reported as accepted repairs, decoder rows and wall clock. The initia
 is not included in the RRC decoder rows; compare RRC at matched iterations and, separately, at
 matched model evaluations.
 
+## 2N action-space variant and shared ablation recipe
+
+A 2N action-space variant of this arm is available with
+`notebooks/POMO_sl_lehd.py --action-space 2n` (`LEHDPOMOSLTwoN` on `LEHD2NCVRPEnv`). It
+replaces POMO's N+1 depot/customer tokens with LEHD's `(customer, via_depot)` decision and is
+documented in [LEHD_2N.md](LEHD_2N.md). The six-run action-space ablation uses a shared
+recipe on both N+1 and 2N arms: LR `1e-4`, weight decay `1e-6`, constant LR (`gamma = 1.0`),
+bf16-mixed, gradient clip `1.0`, microbatch `1024` with no accumulation. The earlier
+`lehd-` run remains the reference-recipe entry; the new labels are `lehd_abl` / `lehd_abl_2n`.
+
 ## Verification
 
 ```bash

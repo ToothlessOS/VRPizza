@@ -22,6 +22,12 @@ from the *directory name prefix*: `checkpoints/rl-vrp100-…/last.ckpt` is loade
 so the weights are interchangeable). A directory whose prefix is not registered is refused
 rather than guessed at, and `epoch_*.ckpt` files are never picked up — only `last.ckpt`.
 
+The six-run action-space ablation labels are registered too: `lehd_abl`, `lehd_sync_abl`,
+`lehd_rl_shared_abl` (N+1) and `lehd_abl_2n`, `lehd_sync_abl_2n`, `lehd_rl_shared_abl_2n`
+(2N). 2N checkpoints are loaded with the 2N model classes and scored on `Eval2NCVRPEnv`
+(selected per model inside `evaluate`); `--mcts` is refused for them because the search
+assumes the N+1 action space. See [LEHD_2N.md](LEHD_2N.md).
+
 `--checkpoint-dir` points the scan somewhere else (repeatable, and it replaces the default
 rather than adding to it). It takes a directory of runs, a single run directory, or a `.ckpt`
 file directly:

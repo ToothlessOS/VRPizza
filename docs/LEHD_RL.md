@@ -253,3 +253,14 @@ math, the shared arm's label-freeness, and state-dict/validation parity with `PO
 | `scripts/verify_lehd_rl.py` | PASS/FAIL suite |
 | `scripts/submit_lehd_rl.sh` | sbatch template |
 | `notebooks/eval_pomo.py`, `notebooks/eval_rrc.py` | checkpoint evaluation |
+
+## Shared six-run recipe and 2N variant
+
+For the six-run action-space ablation the script defaults to the label-free shared baseline
+with `K=4`, `MICRO_BATCH_SIZE = 256` partials (1024 decoded rollouts per forward),
+`ACCUMULATE_GRAD_BATCHES = 4` (effective batch 1024 partials), LR `1e-4`, weight decay
+`1e-6`, constant LR (`gamma = 1.0`), bf16-mixed and gradient clip `1.0`. The run label is
+`lehd_rl_shared_abl`; `--baseline teacher` remains available. A 2N action-space version is
+`--action-space 2n` (`LEHDPOMORLTwoN` on `LEHDRL2NCVRPEnv`, label
+`lehd_rl_shared_abl_2n`); its teacher-cost helper is `reduced_window_cost_2n` and its loss
+keeps `/ w` normalisation. See [LEHD_2N.md](LEHD_2N.md).

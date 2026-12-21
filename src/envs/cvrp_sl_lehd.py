@@ -92,6 +92,10 @@ class LEHDCVRPEnv(PartialResetMixin, CVRPEnv):
         **kwargs: Forwarded to :class:`~src.envs.CVRPEnv`.
     """
 
+    #: Subclasses that use LEHD's 2N action space set this so the partial dataset
+    #: emits ``actions_2n`` alongside the N+1 ``actions``.
+    emit_two_n_actions = False
+
     def __init__(
         self,
         data_path: str,
@@ -145,6 +149,7 @@ class LEHDCVRPEnv(PartialResetMixin, CVRPEnv):
                 partials=_resolve_size(batch_size),
                 batch_size=self.effective_batch_size,
                 seed=self.seed + self._epoch,
+                emit_two_n=getattr(self, "emit_two_n_actions", False),
             )
         return super().dataset(batch_size, phase=phase, filename=filename)
 

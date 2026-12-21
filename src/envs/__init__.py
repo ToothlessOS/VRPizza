@@ -1,6 +1,15 @@
 """CVRP environments and datasets backing the POMO models."""
 
 from src.envs.cvrp import CVRPEnv, InstanceInputMixin
+from src.envs.cvrp_2n import (
+    Eval2NCVRPEnv,
+    LEHD2NCVRPEnv,
+    LEHDEval2NCVRPEnv,
+    LEHDRL2NCVRPEnv,
+    TwoNActionMixin,
+    cost_of_2n_actions,
+    reduced_window_cost_2n,
+)
 from src.envs.cvrp_eval import EvalCVRPEnv
 from src.envs.cvrp_lehd_step import LEHDStepCVRPEnv, LEHDStepRLCVRPEnv
 from src.envs.cvrp_rl import RLCVRPEnv
@@ -36,13 +45,17 @@ __all__ = [
     "CVRPSolutionDataset",
     "CVRPSyncedSolutionDataset",
     "DataSizeRLCVRPEnv",
+    "Eval2NCVRPEnv",
     "EvalCVRPEnv",
     "GeneratedStepRLCVRPEnv",
     "InstanceInputMixin",
     "InstanceSet",
+    "LEHD2NCVRPEnv",
     "LEHDCVRPEnv",
+    "LEHDEval2NCVRPEnv",
     "LEHDEvalCVRPEnv",
     "LEHDPartialDataset",
+    "LEHDRL2NCVRPEnv",
     "LEHDRLCVRPEnv",
     "LEHDStepCVRPEnv",
     "LEHDStepPartialDataset",
@@ -55,13 +68,16 @@ __all__ = [
     "StartNodeMixin",
     "InstanceLayout",
     "SyncedCVRPEnv",
+    "TwoNActionMixin",
     "build_index",
     "clean_token",
     "collate_instances",
     "collate_partials",
+    "cost_of_2n_actions",
     "load_instances",
     "project_root",
     "reduced_window_cost",
+    "reduced_window_cost_2n",
     "resolve_data_path",
     "sample_epoch_slots",
     "sample_instance_indices",
