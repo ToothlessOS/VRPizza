@@ -40,6 +40,8 @@ from src.envs import (  # noqa: E402
     EvalCVRPEnv,
     LEHDEval2NCVRPEnv,
     LEHDRL2NCVRPEnv,
+    RLCVRP2NEnv,
+    cost_of_2n_actions,
     reduced_window_cost,
     reduced_window_cost_2n,
 )
@@ -55,6 +57,7 @@ from src.models import (  # noqa: E402
     LEHDPOMORLTwoN,
     LEHDPOMOSLStepwiseTwoN,
     LEHDPOMOSLTwoN,
+    POMORLTwoN,
 )
 from src.models.components.pomo_2n import TwoNAttentionModelPolicy  # noqa: E402
 from src.models.pomo_sl_lehd_2n import partial_teacher_forced_two_n_train_step  # noqa: E402
@@ -115,7 +118,7 @@ def expand_2n_to_n1(actions: np.ndarray, n: int) -> np.ndarray:
 
 
 def verify_conversion_and_cost() -> None:
-    print("\n[1/4] 2N action conversion and cost helpers")
+    print("\n[1/5] 2N action conversion and cost helpers")
     records = sample_records(4)
     all_equal = True
     all_length = True
@@ -220,7 +223,7 @@ def verify_conversion_and_cost() -> None:
 
 
 def verify_environment() -> None:
-    print("\n[2/4] environment masks, stepping and partial state")
+    print("\n[2/5] environment masks, stepping and partial state")
     env = Eval2NCVRPEnv(num_loc=3, capacity=1.0)
     batch = TensorDict(
         {
@@ -274,7 +277,7 @@ def verify_environment() -> None:
 
 
 def verify_model_and_inference() -> None:
-    print("\n[3/4] 2N model, teacher forcing and multistart inference")
+    print("\n[3/5] 2N model, teacher forcing and multistart inference")
     torch.manual_seed(0)
     w = 6
     batch, _ = build_batch(sample_records(2), w=w)
@@ -342,7 +345,7 @@ def verify_model_and_inference() -> None:
 
 
 def verify_stepwise_and_rl() -> None:
-    print("\n[4/4] 2N stepwise loop and RL objective")
+    print("\n[4/5] 2N stepwise loop and RL objective")
     torch.manual_seed(1)
     w = 6
     batch, _ = build_batch(sample_records(3), w=w)
@@ -428,16 +431,104 @@ def verify_stepwise_and_rl() -> None:
     check("teacher 2N cost == N+1 cost", torch.allclose(teacher_cost, n1_cost, atol=1e-5))
 
 
+def verify_plain_pomo_rl_2n() -> None:
+    """Generated-train 2N POMO RL environment, model and evaluation registration."""
+    print("\n[5/5] plain POMO RL (POMO_og) 2N env, model and eval label")
+    env = RLCVRP2NEnv(
+        data_path=str(DATA),
+        num_loc=100,
+        capacity=CAPACITY,
+        val_instances=10,
+    )
+    batch = env.generator(2)
+    td = env.reset(batch)
+    check("RLCVRP2NEnv reset mask is 2N", tuple(td["action_mask"].shape) == (2, 200))
+    check("RLCVRP2NEnv get_num_starts == N", env.get_num_starts(td) == 100)
+    starts = env.select_start_nodes(td, 3)
+    check("RLCVRP2NEnv start nodes are via indices", bool((starts >= 100).all()))
+    check(
+        "RLCVRP2NEnv training dataset is generated",
+        hasattr(env, "generator") and len(env.dataset(4, phase="train")) == 4,
+    )
+
+    eval_env = Eval2NCVRPEnv(num_loc=5, capacity=1.0)
+    model = POMORLTwoN(
+        eval_env,
+        policy_kwargs={"num_encoder_layers": 1},
+        batch_size=2,
+        train_data_size=2,
+        val_data_size=2,
+        num_augment=1,
+        eval_greedy=False,
+    )
+    check("POMORLTwoN uses the 2N policy", isinstance(model.policy, TwoNAttentionModelPolicy))
+    check("POMORLTwoN has via_logit_key", any("via_logit_key" in k for k in model.state_dict()))
+
+    torch.manual_seed(3)
+    rng = np.random.default_rng(4)
+    locs = torch.tensor(rng.random((2, 5, 2)), dtype=torch.float32)
+    demand = torch.tensor(rng.random((2, 5)) * 0.15, dtype=torch.float32)
+    def make_batch():
+        return TensorDict(
+            {
+                "depot": torch.zeros(2, 2),
+                "locs": locs.clone(),
+                "demand": demand.clone(),
+                "capacity": torch.ones(2),
+                "cost": torch.ones(2),
+            },
+            batch_size=[2],
+        )
+
+    out = model.shared_step(make_batch(), 0, "train")
+    check("POMO 2N shared-baseline loss is finite", bool(torch.isfinite(out["loss"])))
+    out["loss"].backward()
+    grads = [p.grad for p in model.parameters() if p.grad is not None]
+    check(
+        "POMO 2N backward produces finite gradients",
+        bool(grads) and all(bool(torch.isfinite(g).all()) for g in grads),
+    )
+    with torch.no_grad():
+        # Rewards from a 2N rollout replay with the 2N cost helper.
+        full_batch = make_batch()
+        reset = eval_env.reset(eval_env.make_input_td(full_batch.clone()))
+        rolled = model.policy(
+            reset, eval_env, phase="test", decode_type="multistart_greedy", num_starts=5
+        )
+        repeated = full_batch.repeat(5)
+        replay = -cost_of_2n_actions(
+            repeated["depot"], repeated["locs"], rolled["actions"], None
+        )
+        check(
+            "POMO 2N rollout rewards replay with cost_of_2n_actions",
+            torch.allclose(rolled["reward"], replay, atol=1e-5),
+        )
+        val = model._inference_step(full_batch, "val")
+        check(
+            "POMO 2N validation metrics are finite",
+            bool(torch.isfinite(val["reward"]).all())
+            and bool(torch.isfinite(val["gap_ref"]).all()),
+        )
+
+    import notebooks.eval_pomo as ep
+
+    check(
+        "eval_pomo registers rl_2n -> POMORLTwoN",
+        ep.model_class_for("rl_2n") is POMORLTwoN,
+    )
+
+
 def main() -> int:
     verify_conversion_and_cost()
     verify_environment()
     verify_model_and_inference()
     verify_stepwise_and_rl()
+    verify_plain_pomo_rl_2n()
     print()
     if failures:
         print(f"FAILED: {', '.join(failures)}")
         return 1
-    print("PASSED: all 2N LEHD checks")
+    print("PASSED: all 2N LEHD and plain POMO RL checks")
     return 0
 
 

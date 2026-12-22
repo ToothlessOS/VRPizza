@@ -91,6 +91,7 @@ from src.models import (
     LEHDPOMOSLStepwiseTwoN,
     LEHDPOMOSLTwoN,
     POMORL,
+    POMORLTwoN,
     POMOSIL,
     POMOSL,
     SILRCLEHDLitModule,
@@ -150,6 +151,8 @@ MODEL_CLASSES = {
     "lehd_abl_2n": LEHDPOMOSLTwoN,
     "lehd_sync_abl_2n": LEHDPOMOSLStepwiseTwoN,
     "lehd_rl_shared_abl_2n": LEHDPOMORLTwoN,
+    # Plain POMO REINFORCE (POMO_og) on the 2N action space.
+    "rl_2n": POMORLTwoN,
 }
 
 #: Suffix a result label carries when the search produced it.

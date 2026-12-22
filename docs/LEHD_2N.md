@@ -182,6 +182,25 @@ SwanLab project `cvrp-lehd-n-1`; 2N log to `cvrp-lehd-2n`. writing
 `EPOCHS`, `LIMIT`, `CKPT` + `EVAL_ONLY=1` to re-run evaluation without training,
 `DATASETS`, `SWAN_EXTRA="--no-swanlab"`, and `ARM=sl|sync|rl` for a non-array run.
 
+## Plain POMO RL (POMO_og) on the 2N action space
+
+For the plain REINFORCE baseline on generated CVRP100 there is a 2N counterpart of
+`notebooks/POMO_og.py`:
+
+- `src/envs.RLCVRP2NEnv(TwoNActionMixin, RLCVRPEnv)` — generated training instances plus the
+  file-backed held-out validation split, with the 2N action semantics;
+- `src/models.POMORLTwoN` — `POMORL` with the 2N policy head, inheriting POMO's
+  shared-baseline REINFORCE training and `POMOInferenceMixin` validation;
+- `notebooks/experiments/POMO_og_2n.py` — same POMO RL settings as `POMO_og.py` (200 epochs
+  x 100k generated CVRP100 instances, batch 64, LR `1e-4`, WD `1e-6`, bf16-mixed, no LR
+  decay, clip 1.0), run label `rl_2n-vrp100-lr-0.0001-wd-1e-06-B-64-s0`;
+- `scripts/submit_pomo_og_2n.sh` — single-GPU training followed by POMO evaluation only (no
+  RRC) through `scripts/swanlab_tee.py`, with `EPOCHS`/`BATCH`/`RESUME=1`/`EVAL_ONLY=1`/`CKPT`/
+  `LIMIT`/`DATASETS`/`SWANLAB_PROJECT`/`SWAN_EXTRA` overrides. The default SwanLab project is
+  `cvrp-pomo-2n`; pass `SWANLAB_PROJECT=cvrp-lehd-2n` to place it beside the 2N LEHD runs.
+
+`rl_2n` is registered in `notebooks/eval_pomo.py`, which scores it on `Eval2NCVRPEnv`.
+
 ## Deviations from the LEHD reference
 
 - **Capacity masking.** The reference scores all unselected customers across both channels
@@ -222,8 +241,10 @@ CPU without writing checkpoints.
 | `src/models/pomo_sl_lehd_2n.py` | `LEHDPOMOSLTwoN` |
 | `src/models/pomo_sl_lehd_stepwise_2n.py` | `LEHDPOMOSLStepwiseTwoN` |
 | `src/models/pomo_rl_lehd_2n.py` | `LEHDPOMORLTwoN` |
+| `src/models/pomo_rl_2n.py` | `POMORLTwoN` (plain POMO RL on 2N) |
 | `src/lehd/subpath.py` | `actions_to_2n` teacher conversion |
 | `src/envs/lehd_dataset.py` | opt-in `actions_2n` / `valid_2n` |
 | `scripts/verify_lehd_2n.py` | PASS/FAIL verification suite |
 | `notebooks/POMO_sl_lehd.py`, `notebooks/experiments/POMO_sl_lehd_sync.py`, `notebooks/POMO_rl_lehd.py` | `--action-space` entry points and shared recipe |
+| `notebooks/experiments/POMO_og_2n.py`, `scripts/submit_pomo_og_2n.sh` | plain POMO RL 2N entry point and SLURM script |
 | `notebooks/eval_pomo.py` | new labels and 2N eval env |

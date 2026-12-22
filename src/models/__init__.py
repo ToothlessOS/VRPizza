@@ -2,6 +2,7 @@
 
 from src.models.components.lehd_policy import LEHDPolicy
 from src.models.pomo_rl import POMORL
+from src.models.pomo_rl_2n import POMORLTwoN
 from src.models.pomo_rl_lehd import LEHDPOMORL
 from src.models.pomo_rl_lehd_2n import LEHDPOMORLTwoN
 from src.models.pomo_sil import POMOSIL
@@ -22,6 +23,7 @@ __all__ = [
     "LEHDPOMOSLTwoN",
     "LEHDPolicy",
     "POMORL",
+    "POMORLTwoN",
     "POMOSIL",
     "POMOSL",
     "PhaseAccumulationCallback",

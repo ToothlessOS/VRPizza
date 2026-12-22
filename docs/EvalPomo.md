@@ -24,7 +24,7 @@ rather than guessed at, and `epoch_*.ckpt` files are never picked up — only `l
 
 The six-run action-space ablation labels are registered too: `lehd_abl`, `lehd_sync_abl`,
 `lehd_rl_shared_abl` (N+1) and `lehd_abl_2n`, `lehd_sync_abl_2n`, `lehd_rl_shared_abl_2n`
-(2N). 2N checkpoints are loaded with the 2N model classes and scored on `Eval2NCVRPEnv`
+(2N). `rl_2n` is the plain POMO RL (`POMO_og_2n`) 2N checkpoint. 2N checkpoints are loaded with the 2N model classes and scored on `Eval2NCVRPEnv`
 (selected per model inside `evaluate`); `--mcts` is refused for them because the search
 assumes the N+1 action space. See [LEHD_2N.md](LEHD_2N.md).
 

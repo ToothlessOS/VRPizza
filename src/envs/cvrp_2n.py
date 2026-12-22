@@ -23,6 +23,7 @@ from __future__ import annotations
 import torch
 
 from src.envs.cvrp_eval import EvalCVRPEnv
+from src.envs.cvrp_rl import RLCVRPEnv
 from src.envs.cvrp_rl_lehd import LEHDRLCVRPEnv
 from src.envs.cvrp_sl_lehd import LEHDCVRPEnv, LEHDEvalCVRPEnv
 
@@ -31,6 +32,7 @@ __all__ = [
     "LEHD2NCVRPEnv",
     "LEHDEval2NCVRPEnv",
     "LEHDRL2NCVRPEnv",
+    "RLCVRP2NEnv",
     "TwoNActionMixin",
     "cost_of_2n_actions",
     "reduced_window_cost_2n",
@@ -309,3 +311,12 @@ class LEHDEval2NCVRPEnv(TwoNActionMixin, LEHDEvalCVRPEnv):
 
 class Eval2NCVRPEnv(TwoNActionMixin, EvalCVRPEnv):
     """Dataset-free full-instance environment with the 2N action space."""
+
+
+class RLCVRP2NEnv(TwoNActionMixin, RLCVRPEnv):
+    """POMO RL environment with the 2N action space and generated training data.
+
+    Training uses :class:`~src.envs.RLCVRPEnv`'s generated instances; validation and
+    testing stay on the file-backed held-out dataset. The 2N action semantics come from
+    :class:`TwoNActionMixin`.
+    """
