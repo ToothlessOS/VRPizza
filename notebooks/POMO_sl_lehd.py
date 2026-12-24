@@ -39,6 +39,7 @@ from pathlib import Path
 
 import torch
 
+from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import ModelCheckpoint, RichModelSummary
 from swanlab.integration.pytorch_lightning import SwanLabLogger
 
@@ -46,6 +47,7 @@ from rl4co.utils.trainer import RL4COTrainer
 
 from src.envs import LEHD2NCVRPEnv, LEHDCVRPEnv, project_root
 from src.models import LEHDPOMOSL, LEHDPOMOSLTwoN
+from src.utils.comparison import reanchor_epoch, resolve_resume
 
 # --------------------------------------------------------------------------------------
 # Configuration
@@ -134,6 +136,27 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="override MAX_EPOCHS (total budget, not additional epochs)",
     )
+    parser.add_argument(
+        "--run-suffix",
+        default="",
+        help="appended to the run name (and checkpoint directory), e.g. 200-epochs",
+    )
+    parser.add_argument(
+        "--swanlab-project",
+        default=None,
+        help="override the action-space default SwanLab project",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="resume from <checkpoints>/<run_name>/last.ckpt; pass the same CLI options as "
+        "the original run so run_name (and the checkpoint directory) match",
+    )
+    parser.add_argument(
+        "--ckpt-path",
+        default=None,
+        help="explicit checkpoint to resume from; overrides --resume",
+    )
     return parser.parse_args()
 
 
@@ -149,10 +172,12 @@ def main() -> None:
     num_augment = NUM_AUGMENT
     action_space = args.action_space
     precision = args.precision
-    swanlab_project = (
+    swanlab_project = args.swanlab_project or (
         SWANLAB_PROJECT_TWO_N if action_space == "2n" else SWANLAB_PROJECT_N_PLUS_ONE
     )
     run_name = run_name_for(action_space, precision)
+    if args.run_suffix:
+        run_name = f"{run_name}-{args.run_suffix}"
     micro_batch_size = MICRO_BATCH_SIZE
     effective_batch_size = micro_batch_size * ACCUMULATE_GRAD_BATCHES
     accumulate_grad_batches = ACCUMULATE_GRAD_BATCHES
@@ -175,6 +200,11 @@ def main() -> None:
             f"{micro_batch_size}; a microbatch would straddle two w draws"
         )
 
+    checkpoint_dir = Path(project_root()) / "checkpoints" / run_name
+    resume_path = resolve_resume(
+        resume=args.resume, ckpt_path=args.ckpt_path, checkpoint_dir=checkpoint_dir
+    )
+
     env_cls = LEHD2NCVRPEnv if action_space == "2n" else LEHDCVRPEnv
     model_cls = LEHDPOMOSLTwoN if action_space == "2n" else LEHDPOMOSL
     env = env_cls(
@@ -185,6 +215,10 @@ def main() -> None:
         val_instances=val_data_size // 10,
         effective_batch_size=effective_batch_size,
     )
+    if resume_path is not None:
+        if args.smoke:
+            raise ValueError("--smoke runs write no checkpoints; pass --ckpt-path explicitly")
+        reanchor_epoch(env, resume_path)
 
     model = model_cls(
         env,
@@ -220,11 +254,12 @@ def main() -> None:
         f"val:   {env.num_trajectories('val'):,} held-out trajectories, "
         f"num_augment={num_augment}"
     )
+    print(f"resume: {resume_path}" if resume_path is not None else "resume: fresh run")
 
     callbacks = [RichModelSummary(max_depth=3)]
     if not args.smoke:
         checkpoint_callback = ModelCheckpoint(
-            dirpath=Path(project_root()) / "checkpoints" / run_name,
+            dirpath=checkpoint_dir,
             filename="epoch_{epoch:03d}",
             auto_insert_metric_name=False,
             save_top_k=1,
@@ -253,7 +288,12 @@ def main() -> None:
         # default callback would otherwise drop a `epoch=...ckpt` beside the run directories.
         enable_checkpointing=not args.smoke,
     )
-    trainer.fit(model)
+    if resume_path is None:
+        trainer.fit(model)
+    else:
+        # `RL4COTrainer.fit` predates Lightning's `weights_only` argument and does not forward
+        # it; our checkpoints embed the training env, so call the base implementation.
+        Trainer.fit(trainer, model, ckpt_path=resume_path, weights_only=False)
 
 
 if __name__ == "__main__":

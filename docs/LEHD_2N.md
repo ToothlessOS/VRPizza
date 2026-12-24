@@ -201,6 +201,20 @@ For the plain REINFORCE baseline on generated CVRP100 there is a 2N counterpart 
 
 `rl_2n` is registered in `notebooks/eval_pomo.py`, which scores it on `Eval2NCVRPEnv`.
 
+## 200-epoch continuation runs
+
+`scripts/submit_lehd_abl_200_epochs.sh` reruns the three promising arms for 200 epochs with
+the same recipe, saved separately from the 40-epoch runs:
+
+- array 0: `sl_n1` — N+1, aggregated SL (`lehd_abl`);
+- array 1: `rl_n1` — N+1, RL shared K=4 (`lehd_rl_shared_abl`);
+- array 2: `rl_2n` — 2N, RL shared K=4 (`lehd_rl_shared_abl_2n`).
+
+It passes `--max-epochs 200 --run-suffix 200-epochs` so checkpoints go to
+`checkpoints/<run_name>-200-epochs/`, and `--swanlab-project cvrp-lehd-200-epochs` (override
+with `SWANLAB_PROJECT`). Evaluation (POMO only, no RRC) uses the suffixed labels
+`<label>_200e` and separate result/npz files. `RESUME=1` continues the 200-epoch runs.
+
 ## Deviations from the LEHD reference
 
 - **Capacity masking.** The reference scores all unselected customers across both channels
@@ -247,4 +261,5 @@ CPU without writing checkpoints.
 | `scripts/verify_lehd_2n.py` | PASS/FAIL verification suite |
 | `notebooks/POMO_sl_lehd.py`, `notebooks/experiments/POMO_sl_lehd_sync.py`, `notebooks/POMO_rl_lehd.py` | `--action-space` entry points and shared recipe |
 | `notebooks/experiments/POMO_og_2n.py`, `scripts/submit_pomo_og_2n.sh` | plain POMO RL 2N entry point and SLURM script |
+| `scripts/submit_lehd_abl_200_epochs.sh` | 200-epoch continuation of the three promising arms |
 | `notebooks/eval_pomo.py` | new labels and 2N eval env |

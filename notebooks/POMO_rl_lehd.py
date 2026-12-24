@@ -148,6 +148,16 @@ def parse_args() -> argparse.Namespace:
         default="n+1",
         help="POMO's N+1 action space or LEHD's 2N (direct/via-depot) action space",
     )
+    parser.add_argument(
+        "--run-suffix",
+        default="",
+        help="appended to the run name (and checkpoint directory), e.g. 200-epochs",
+    )
+    parser.add_argument(
+        "--swanlab-project",
+        default=None,
+        help="override the action-space default SwanLab project",
+    )
     return parser.parse_args()
 
 
@@ -167,7 +177,7 @@ def main() -> None:
     dataloader_workers = DATALOADER_WORKERS
     num_augment = NUM_AUGMENT
     action_space = args.action_space
-    swanlab_project = (
+    swanlab_project = args.swanlab_project or (
         SWANLAB_PROJECT_TWO_N if action_space == "2n" else SWANLAB_PROJECT_N_PLUS_ONE
     )
     micro_batch_size = MICRO_BATCH_SIZE
@@ -181,6 +191,8 @@ def main() -> None:
         f"{label}-vrp{NUM_LOC}-lr-{LR}-wd-{WEIGHT_DECAY}-g{LR_GAMMA}"
         f"-B-{EFFECTIVE_BATCH_SIZE}-{baseline}-K-{num_samples}-w-4-{NUM_LOC}"
     )
+    if args.run_suffix:
+        run_name = f"{run_name}-{args.run_suffix}"
 
     if args.smoke:
         train_partials = 4_096
